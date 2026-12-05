@@ -3,6 +3,7 @@ package com.example.traning.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.traning.audit.AuditLogController;
+import com.example.traning.coaching.CoachingController;
 import com.example.traning.follow.MemberFollowController;
 import com.example.traning.goal.GoalProposalController;
 import com.example.traning.notice.NoticeController;
@@ -203,6 +204,9 @@ class RoleAuthorizationMatrixTest {
     assertThat(granted(AdminController.class, "reviewRole", "ADMIN")).isTrue();
     for (Class<?> c : List.of(AdminInviteCodeController.class, AdminGymSettingController.class)) {
       for (String method : handlerMethods(c)) {
+        if (c == AdminGymSettingController.class && method.equals("updateInjuryLogLegal")) {
+          continue; // 機能見直し-1-#17: 法務の確認はシステム管理者だけ（下のテスト）
+        }
         assertThat(granted(c, method, "STORE_ADMIN"))
             .as(c.getSimpleName() + "#" + method)
             .isFalse();
@@ -235,5 +239,29 @@ class RoleAuthorizationMatrixTest {
     }
     assertThat(granted(GoalProposalController.class, "propose", "USER")).isFalse();
     assertThat(granted(GoalProposalController.class, "respond", "USER")).isTrue();
+  }
+
+  // ── 機能見直し-1-#17 指導メモとけがの記録 ───────────────────────
+
+  @org.junit.jupiter.api.Test
+  void 指導メモとけがの記録はスタッフ全員が到達でき会員は到達できない_担当かどうかはサービスで判定() {
+    for (String method : handlerMethods(CoachingController.class)) {
+      for (String role : List.of("TRAINER", "STORE_ADMIN", "ORG_ADMIN", "ADMIN")) {
+        assertThat(granted(CoachingController.class, method, role))
+            .as(method + " " + role)
+            .isTrue();
+      }
+      assertThat(granted(CoachingController.class, method, "USER")).as(method).isFalse();
+    }
+  }
+
+  @org.junit.jupiter.api.Test
+  void けがの記録の法務の確認はシステム管理者だけ() {
+    assertThat(granted(AdminGymSettingController.class, "updateInjuryLogLegal", "ADMIN")).isTrue();
+    for (String role : List.of("ORG_ADMIN", "STORE_ADMIN", "TRAINER", "USER")) {
+      assertThat(granted(AdminGymSettingController.class, "updateInjuryLogLegal", role))
+          .as(role)
+          .isFalse();
+    }
   }
 }

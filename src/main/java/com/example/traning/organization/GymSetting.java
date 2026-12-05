@@ -22,6 +22,25 @@ public class GymSetting {
   @Column(name = "staff_health_info_visible")
   private Boolean staffHealthInfoVisible = false;
 
+  /** けがの記録（機能見直し-1-#17）: システム管理者が法務の確認済みにしたか。済むまでジム管理者は「使う」にできない。 */
+  @Column(name = "injury_log_legal_confirmed")
+  private Boolean injuryLogLegalConfirmed = false;
+
+  @Column(name = "injury_log_legal_confirmed_by")
+  private Long injuryLogLegalConfirmedBy;
+
+  @Column(name = "injury_log_legal_confirmed_at")
+  private LocalDateTime injuryLogLegalConfirmedAt;
+
+  /** けがの記録を使うか（初期値: 使わない）。法務の確認済みのときだけ有効。使う店舗は {@code injury_log_stores}。 */
+  @Column(name = "injury_log_enabled")
+  private Boolean injuryLogEnabled = false;
+
+  /** 法務の確認済みで「使う」になっているか。 */
+  public boolean injuryLogActive() {
+    return Boolean.TRUE.equals(injuryLogLegalConfirmed) && Boolean.TRUE.equals(injuryLogEnabled);
+  }
+
   @Column(name = "updated_by")
   private Long updatedBy;
 

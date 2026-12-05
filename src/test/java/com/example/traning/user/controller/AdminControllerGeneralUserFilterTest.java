@@ -69,7 +69,9 @@ class AdminControllerGeneralUserFilterTest {
             userStoreAccessDao,
             new MemberAccessPolicy(organizationScopeResolver),
             partLoadService,
-            org.mockito.Mockito.mock(com.example.traning.goal.GoalProposalService.class));
+            org.mockito.Mockito.mock(com.example.traning.goal.GoalProposalService.class),
+            org.mockito.Mockito.mock(com.example.traning.coaching.CoachingNoteService.class),
+            org.mockito.Mockito.mock(com.example.traning.coaching.InjuryRecordService.class));
 
     User admin = new User();
     admin.setUserId(1);

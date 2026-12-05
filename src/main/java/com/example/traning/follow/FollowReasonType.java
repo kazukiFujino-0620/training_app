@@ -9,5 +9,7 @@ public enum FollowReasonType {
   /** #7の週の目標の達成が2週続けて半分未満。 */
   LOW_ACHIEVEMENT,
   /** #4で理由を書いて種目を除外した（追加から14日間）。 */
-  PAIN_REPORT
+  PAIN_REPORT,
+  /** #17の対応中のけがの記録（けがの記録を使う店舗の会員だけ）。 */
+  INJURY
 }

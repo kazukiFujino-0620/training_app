@@ -18,8 +18,18 @@
         .gym-setting-item { border: 1px solid var(--border-color); border-radius: 6px; padding: 0.75rem 1rem; }
         .gym-setting-question { font-size: 0.9rem; color: var(--text-primary); line-height: 1.7; margin: 0 0 0.5rem; }
         .gym-setting-option { display: inline-flex; gap: 6px; align-items: center; margin: 0 1.5rem 0.25rem 0; white-space: nowrap; }
+        .nw { white-space: nowrap; }
         .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
         .gym-setting-note { font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.4rem; line-height: 1.7; }
+        /* 機能見直し-1-#17（仮画面3）けがの記録と法務の確認 */
+        .gym-setting-item + .gym-setting-item { margin-top: 1rem; }
+        .gym-setting-title { font-weight: 600; font-size: 0.95rem; color: var(--text-primary); margin: 0 0 0.4rem; }
+        .gym-setting-option.disabled { color: var(--text-muted); }
+        .gym-setting-lock { font-size: 0.8rem; color: #92400e; background: #fffbeb; border-radius: 6px; padding: 5px 8px; margin-top: 0.4rem; line-height: 1.7; }
+        .gym-setting-stores { margin-top: 0.5rem; }
+        .gym-setting-stores small { display: block; font-size: 0.75rem; color: var(--text-secondary); }
+        .gym-setting-legal { margin-top: 1rem; }
+        [data-theme="dark"] .gym-setting-lock { background: #451a03; color: #fde68a; }
     </style>
 </head>
 <body class="bg-secondary">
@@ -79,7 +89,57 @@
                                 割り当ての変更は記録に残ります。
                             </div>
                         </fieldset>
+
+                        <!--/* 機能見直し-1-#17: けがの記録。法務の確認が済むまで「使う」は選べない（理由を表示） */-->
+                        <fieldset class="gym-setting-item" id="injury-log-setting">
+                            <legend class="sr-only">けがの記録</legend>
+                            <p class="gym-setting-title">けがの記録</p>
+                            <th:block th:with="legal=${setting.injuryLogLegalConfirmed == true}">
+                                <label class="gym-setting-option" th:classappend="${!legal} ? 'disabled'">
+                                    <input type="radio" name="injuryLogEnabled" value="true" data-injury-log-toggle
+                                           th:checked="${legal and setting.injuryLogEnabled == true}"
+                                           th:disabled="${!legal}">
+                                    使う
+                                </label>
+                                <label class="gym-setting-option" th:classappend="${!legal} ? 'disabled'">
+                                    <input type="radio" name="injuryLogEnabled" value="false" data-injury-log-toggle
+                                           th:checked="${!legal or setting.injuryLogEnabled != true}"
+                                           th:disabled="${!legal}">
+                                    使わない
+                                </label>
+                                <div th:if="${!legal}" class="gym-setting-lock" th:text="${injuryLogLockedMessage}">法務の確認が済んでいないため、まだ有効にできません。</div>
+                                <div th:if="${legal}" class="gym-setting-stores" id="injury-log-stores"
+                                     th:hidden="${setting.injuryLogEnabled != true}">
+                                    <small>使う店舗</small>
+                                    <p th:if="${#lists.isEmpty(stores)}" class="gym-setting-note">このジムには店舗がありません。</p>
+                                    <label th:each="st : ${stores}" class="gym-setting-option">
+                                        <input type="checkbox" name="injuryLogStoreIds" th:value="${st.id}"
+                                               th:checked="${injuryLogStoreIds != null and injuryLogStoreIds.contains(st.id)}">
+                                        <span th:text="${st.name}">渋谷店</span>
+                                    </label>
+                                </div>
+                                <div class="gym-setting-note">
+                                    けがの記録は健康に関わる情報です。管理者が見られるかは上の設定に従います。<br>
+                                    使わない設定にしても、記録は消えずに残ります。
+                                </div>
+                            </th:block>
+                        </fieldset>
                         <button type="submit" class="btn btn-primary" style="margin-top:1rem;">保存する</button>
+                    </form>
+
+                    <!--/* 機能見直し-1-#17: 法務の確認（システム管理者だけに表示。変更は監査ログに残る） */-->
+                    <form th:if="${isSystemAdmin}" th:action="@{/admin/gym-settings/injury-log-legal}" method="post" class="gym-setting-legal">
+                        <input type="hidden" name="gymId" th:value="${selectedGym.id}">
+                        <fieldset class="gym-setting-item">
+                            <legend class="sr-only">法務の確認</legend>
+                            <p class="gym-setting-title">（システム管理者だけに表示）法務の確認</p>
+                            <label class="gym-setting-option" style="white-space:normal;">
+                                <input type="checkbox" name="confirmed" value="true"
+                                       th:checked="${setting.injuryLogLegalConfirmed == true}">
+                                <span><span th:text="${selectedGym.name}">QAジムA</span> の法務の確認が済んだ<span class="nw">（けがの記録を有効にできるようにする）</span></span>
+                            </label>
+                        </fieldset>
+                        <button type="submit" class="btn btn-outline" style="margin-top:1rem;">法務の確認を保存する</button>
                     </form>
                 </div>
             </div>
@@ -88,5 +148,14 @@
 
     <footer th:replace="~{common :: footerFragment}"></footer>
     <script th:src="@{/js/theme.js}"></script>
+    <script>
+        // 機能見直し-1-#17: 「使う」のときだけ使う店舗を出す
+        document.querySelectorAll('[data-injury-log-toggle]').forEach(function (radio) {
+            radio.addEventListener('change', function () {
+                var stores = document.getElementById('injury-log-stores');
+                if (stores) stores.hidden = !(radio.checked && radio.value === 'true');
+            });
+        });
+    </script>
 </body>
 </html>
