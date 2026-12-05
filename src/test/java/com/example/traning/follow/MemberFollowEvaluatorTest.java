@@ -193,6 +193,64 @@ class MemberFollowEvaluatorTest {
     assertThat(r.acknowledgementLabel()).isNull();
   }
 
+  // ===================== 機能見直し-1-#17 対応中のけが =====================
+
+  @Test
+  void 対応中のけがは部位と復帰予定を理由に出し復帰日が未定なら復帰予定を付けない() {
+    Result r =
+        evaluate(
+            facts()
+                .last(TODAY.minusDays(1))
+                .injury("右肩", LocalDate.of(2026, 12, 1), 9, true)
+                .injury("左膝", null, 2, true));
+    assertThat(r.state()).isEqualTo(State.FLAGGED);
+    assertThat(r.reasons()).containsExactly("けがの記録（右肩、対応中、復帰予定12/1）", "けがの記録（左膝、対応中）");
+    assertThat(r.activeTypes()).containsExactly(FollowReasonType.INJURY);
+  }
+
+  @Test
+  void けがの内容を見せられない場合はけがの記録ありとだけ1行出す() {
+    Result r =
+        evaluate(
+            facts()
+                .last(TODAY.minusDays(1))
+                .injury("右肩", LocalDate.of(2026, 12, 1), 9, false)
+                .injury("左膝", null, 2, false));
+    assertThat(r.reasons()).containsExactly("けがの記録あり（対応中）");
+  }
+
+  @Test
+  void 対応済みのあと同じけがが続いていれば14日は印を消し14日たつとまた付ける() {
+    Result within =
+        evaluate(
+            facts()
+                .last(TODAY.minusDays(1))
+                .ack("INJURY", TODAY.minusDays(5).atTime(10, 0), "山本 健")
+                .injury("右肩", null, 9, true));
+    assertThat(within.state()).isEqualTo(State.ACKNOWLEDGED);
+
+    Result after =
+        evaluate(
+            facts()
+                .last(TODAY.minusDays(1))
+                .ack("INJURY", TODAY.minusDays(14).atTime(10, 0), "山本 健")
+                .injury("右肩", null, 20, true));
+    assertThat(after.reasons()).containsExactly("けがの記録（右肩、対応中）（前回の対応から14日）");
+  }
+
+  @Test
+  void 対応済みのあとに新しいけがを記録したらすぐ印を付ける() {
+    Result r =
+        evaluate(
+            facts()
+                .last(TODAY.minusDays(1))
+                .ack("INJURY", TODAY.minusDays(5).atTime(10, 0), "山本 健")
+                .injury("右肩", null, 9, true)
+                .injury("左膝", null, 1, true));
+    assertThat(r.state()).isEqualTo(State.FLAGGED);
+    assertThat(r.reasons()).hasSize(2);
+  }
+
   // ===================== helpers =====================
 
   private static Result evaluate(Builder b) {
@@ -212,6 +270,9 @@ class MemberFollowEvaluatorTest {
     private final java.util.ArrayList<UserExcludedItem> pain = new java.util.ArrayList<>();
     private boolean painVisible;
     private MemberFollowAcknowledgement ack;
+    private final java.util.ArrayList<com.example.traning.coaching.InjuryRecord> injuries =
+        new java.util.ArrayList<>();
+    private boolean injuryVisible;
 
     Builder last(LocalDate d) {
       last = d;
@@ -253,8 +314,28 @@ class MemberFollowEvaluatorTest {
       return this;
     }
 
+    Builder injury(String part, LocalDate returnDate, int createdDaysAgo, boolean visible) {
+      com.example.traning.coaching.InjuryRecord r = new com.example.traning.coaching.InjuryRecord();
+      r.setBodyPart(part);
+      r.setReturnDate(returnDate);
+      r.setCreatedAt(TODAY.minusDays(createdDaysAgo).atTime(9, 0));
+      injuries.add(r);
+      injuryVisible = visible;
+      return this;
+    }
+
     Facts build() {
-      return new Facts(last, base, baseIsAssignment, weeks, deload, pain, painVisible, ack);
+      return new Facts(
+          last,
+          base,
+          baseIsAssignment,
+          weeks,
+          deload,
+          pain,
+          painVisible,
+          ack,
+          injuries,
+          injuryVisible);
     }
   }
 }

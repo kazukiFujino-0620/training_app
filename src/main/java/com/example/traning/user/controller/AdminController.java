@@ -3,6 +3,8 @@ package com.example.traning.user.controller;
 import com.example.traning.audit.AuditLog;
 import com.example.traning.body.BodyMeasurement;
 import com.example.traning.body.BodyMeasurementService;
+import com.example.traning.coaching.CoachingNoteService;
+import com.example.traning.coaching.InjuryRecordService;
 import com.example.traning.common.WebErrorCode;
 import com.example.traning.export.DataExportService;
 import com.example.traning.goal.GoalProposalService;
@@ -84,6 +86,8 @@ public class AdminController {
   private final MemberAccessPolicy memberAccessPolicy;
   private final PartLoadService partLoadService;
   private final GoalProposalService goalProposalService;
+  private final CoachingNoteService coachingNoteService;
+  private final InjuryRecordService injuryRecordService;
 
   /** 機能見直し-1-#15: 会員の記録の閲覧画面・APIはトレーナーも使う（担当外は閲覧のみ。判定は{@link MemberAccessPolicy}）。 */
   private static final String RECORD_VIEW_ROLES =
@@ -102,7 +106,9 @@ public class AdminController {
       UserStoreAccessDao userStoreAccessDao,
       MemberAccessPolicy memberAccessPolicy,
       PartLoadService partLoadService,
-      GoalProposalService goalProposalService) {
+      GoalProposalService goalProposalService,
+      CoachingNoteService coachingNoteService,
+      InjuryRecordService injuryRecordService) {
     this.userService = userService;
     this.trainingDao = trainingDao;
     this.trainingDetailDao = trainingDetailDao;
@@ -116,6 +122,8 @@ public class AdminController {
     this.memberAccessPolicy = memberAccessPolicy;
     this.partLoadService = partLoadService;
     this.goalProposalService = goalProposalService;
+    this.coachingNoteService = coachingNoteService;
+    this.injuryRecordService = injuryRecordService;
   }
 
   /** ユーザー編集画面でのロール選択肢（value・表示ラベル）。 */
@@ -469,6 +477,14 @@ public class AdminController {
     // 機能見直し-1-#20: 目標の提案と履歴。担当トレーナーと、担当範囲の管理者だけ（担当外のトレーナーにはデータを渡さない）
     if (goalProposalService.canPropose(viewer, user)) {
       model.addAttribute("goalView", goalProposalService.staffView(viewer, user, LocalDate.now()));
+    }
+    // 機能見直し-1-#17: 指導メモ（今の担当トレーナーと担当範囲の管理者だけ）と、けがの記録（使う店舗の会員で、健康に関わる情報を
+    // 見られる人だけ。管理者の閲覧は監査ログに記録）。見られない人にはデータを渡さない（カードを出さない）
+    if (coachingNoteService.canAccess(viewer, user)) {
+      model.addAttribute("notesView", coachingNoteService.view(viewer, user, LocalDate.now()));
+    }
+    if (injuryRecordService.canAccess(viewer, user)) {
+      model.addAttribute("injuryView", injuryRecordService.view(viewer, user, LocalDate.now()));
     }
 
     LocalDate targetMonth =

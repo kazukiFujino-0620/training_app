@@ -13,6 +13,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.traning.body.BodyMeasurementService;
+import com.example.traning.coaching.CoachingNoteDao;
+import com.example.traning.coaching.CoachingNoteService;
+import com.example.traning.coaching.InjuryRecordService;
 import com.example.traning.dao.UserDao;
 import com.example.traning.export.DataExportService;
 import com.example.traning.goal.FrequencyGoalService;
@@ -76,6 +79,8 @@ class AdminControllerTrainerAccessTest {
   @Mock private GoalProposalDao goalProposalDao;
   @Mock private FrequencyGoalService frequencyGoalService;
   @Mock private ProfileService profileService;
+  @Mock private CoachingNoteDao coachingNoteDao;
+  @Mock private InjuryRecordService injuryRecordService;
 
   private AdminController controller;
 
@@ -113,7 +118,9 @@ class AdminControllerTrainerAccessTest {
                 userDao,
                 new MemberAccessPolicy(resolver),
                 frequencyGoalService,
-                profileService));
+                profileService),
+            new CoachingNoteService(coachingNoteDao, userDao, new MemberAccessPolicy(resolver)),
+            injuryRecordService);
     Organization s10 = new Organization();
     s10.setId(STORE_10);
     Organization s20 = new Organization();
@@ -252,6 +259,43 @@ class AdminControllerTrainerAccessTest {
 
     assertThat(model.getAttribute("recordsOnly")).isEqualTo(false);
     assertThat(model.getAttribute("canSendAdvice")).isEqualTo(true);
+  }
+
+  // ── 指導メモ・けがの記録（機能見直し-1-#17） ─────────────────────────────
+
+  @Test
+  void 詳細_指導メモは担当トレーナーと範囲内の店舗管理者にだけ渡り担当外のトレーナーには渡らない() {
+    loginAs(trainer);
+    Model mineModel = new ExtendedModelMap();
+    controller.showUserTrainingDetail(100, null, mineModel);
+    assertThat(mineModel.getAttribute("notesView")).isNotNull();
+
+    Model otherModel = new ExtendedModelMap();
+    controller.showUserTrainingDetail(101, null, otherModel);
+    assertThat(otherModel.getAttribute("notesView")).isNull();
+    assertThat(otherModel.getAttribute("injuryView")).isNull();
+    verify(coachingNoteDao, never()).selectActiveByMember(101L);
+
+    loginAs(user(2, "ROLE_STORE_ADMIN", STORE_10, null));
+    Model adminModel = new ExtendedModelMap();
+    controller.showUserTrainingDetail(101, null, adminModel);
+    assertThat(adminModel.getAttribute("notesView")).isNotNull();
+  }
+
+  @Test
+  void 詳細_けがの記録は見られる人にだけ渡し見られない人には読み込まない() {
+    loginAs(trainer);
+    when(injuryRecordService.canAccess(trainer, mine)).thenReturn(true);
+    when(injuryRecordService.view(eq(trainer), eq(mine), any()))
+        .thenReturn(new InjuryRecordService.InjuryView(List.of()));
+    Model model = new ExtendedModelMap();
+    controller.showUserTrainingDetail(100, null, model);
+    assertThat(model.getAttribute("injuryView")).isNotNull();
+
+    Model otherModel = new ExtendedModelMap();
+    controller.showUserTrainingDetail(101, null, otherModel);
+    assertThat(otherModel.getAttribute("injuryView")).isNull();
+    verify(injuryRecordService, never()).view(eq(trainer), eq(sameStoreOther), any());
   }
 
   // ── 部位別の直近負荷（機能見直し-1-#19） ─────────────────────────────

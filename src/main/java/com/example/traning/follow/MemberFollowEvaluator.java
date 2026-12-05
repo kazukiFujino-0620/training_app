@@ -1,5 +1,6 @@
 package com.example.traning.follow;
 
+import com.example.traning.coaching.InjuryRecord;
 import com.example.traning.goal.FrequencyGoalService.WeekResult;
 import com.example.traning.smarttrainer.autogen.UserExcludedItem;
 import java.time.LocalDate;
@@ -62,6 +63,9 @@ public final class MemberFollowEvaluator {
    * @param painReports 痛みの報告として扱う除外（追加から{@link #PAIN_REPORT_DAYS}日以内で理由あり）
    * @param painDetailVisible 痛みの報告の理由の文言を見せてよいか（{@code HealthInfoAccessPolicy}の判定）
    * @param latestAcknowledgement 最新の「対応済み」。無ければnull
+   * @param ongoingInjuries 対応中のけがの記録（#17。けがの記録を使う店舗の会員だけ。日付の新しい順）
+   * @param injuryDetailVisible けがの記録の部位などを見せてよいか（{@code
+   *     HealthInfoAccessPolicy}の判定）。見せない場合は「けがの記録あり（対応中）」
    */
   public record Facts(
       LocalDate lastTrainingDate,
@@ -71,7 +75,37 @@ public final class MemberFollowEvaluator {
       boolean deloadWeek,
       List<UserExcludedItem> painReports,
       boolean painDetailVisible,
-      MemberFollowAcknowledgement latestAcknowledgement) {}
+      MemberFollowAcknowledgement latestAcknowledgement,
+      List<InjuryRecord> ongoingInjuries,
+      boolean injuryDetailVisible) {
+
+    public Facts {
+      ongoingInjuries = ongoingInjuries == null ? List.of() : ongoingInjuries;
+    }
+
+    /** けがの記録を使わない会員（#17より前の条件だけ）。 */
+    public Facts(
+        LocalDate lastTrainingDate,
+        LocalDate noRecordsBaseDate,
+        boolean baseIsAssignment,
+        List<WeekResult> lastCompletedWeeks,
+        boolean deloadWeek,
+        List<UserExcludedItem> painReports,
+        boolean painDetailVisible,
+        MemberFollowAcknowledgement latestAcknowledgement) {
+      this(
+          lastTrainingDate,
+          noRecordsBaseDate,
+          baseIsAssignment,
+          lastCompletedWeeks,
+          deloadWeek,
+          painReports,
+          painDetailVisible,
+          latestAcknowledgement,
+          List.of(),
+          false);
+    }
+  }
 
   /**
    * 判定結果。
@@ -149,6 +183,21 @@ public final class MemberFollowEvaluator {
       }
     }
 
+    if (!facts.ongoingInjuries().isEmpty()) {
+      // 対応のあとに記録されたけががあれば新しい状態
+      boolean continuing =
+          ackTypes.contains(FollowReasonType.INJURY)
+              && facts.ongoingInjuries().stream()
+                  .noneMatch(i -> i.getCreatedAt() != null && i.getCreatedAt().isAfter(ackAt));
+      if (facts.injuryDetailVisible()) {
+        for (InjuryRecord i : facts.ongoingInjuries()) {
+          conditions.add(new Condition(FollowReasonType.INJURY, injuryText(i), continuing));
+        }
+      } else {
+        conditions.add(new Condition(FollowReasonType.INJURY, "けがの記録あり（対応中）", continuing));
+      }
+    }
+
     Set<FollowReasonType> activeTypes = EnumSet.noneOf(FollowReasonType.class);
     conditions.forEach(c -> activeTypes.add(c.type()));
 
@@ -188,6 +237,15 @@ public final class MemberFollowEvaluator {
       counts.append(w.doneDays()).append("回");
     }
     return Optional.of(LOW_ACHIEVEMENT_WEEKS + "週続けて目標の半分未満（" + counts + "）");
+  }
+
+  /** 例: 「けがの記録（右肩、対応中、復帰予定12/1）」。復帰日が未定なら「けがの記録（右肩、対応中）」。 */
+  static String injuryText(InjuryRecord i) {
+    String text = "けがの記録（" + i.getBodyPart() + "、対応中";
+    if (i.getReturnDate() != null) {
+      text += "、復帰予定" + i.getReturnDate().format(MONTH_DAY);
+    }
+    return text + "）";
   }
 
   private static String ackSummary(MemberFollowAcknowledgement ack) {
