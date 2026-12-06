@@ -12,6 +12,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.traning.audit.AuditLogService;
+import com.example.traning.coaching.InjuryRecord;
+import com.example.traning.coaching.InjuryRecordDao;
+import com.example.traning.coaching.InjuryRecordService;
 import com.example.traning.dao.UserDao;
 import com.example.traning.follow.MemberFollowService.ListView;
 import com.example.traning.follow.MemberFollowService.MemberRow;
@@ -83,6 +86,7 @@ class MemberFollowServiceTest {
   @Mock private OrganizationDao organizationDao;
   @Mock private UserStoreAccessDao userStoreAccessDao;
   @Mock private GymSettingService gymSettingService;
+  @Mock private InjuryRecordDao injuryRecordDao;
   @Mock private AuditLogService auditLogService;
   @Mock private FrequencyGoalService frequencyGoalService;
   @Mock private PeriodizationService periodizationService;
@@ -192,7 +196,13 @@ class MemberFollowServiceTest {
                 userDao,
                 new MemberAccessPolicy(resolver),
                 frequencyGoalService,
-                profileService));
+                profileService),
+            new InjuryRecordService(
+                injuryRecordDao,
+                userDao,
+                new MemberAccessPolicy(resolver),
+                new HealthInfoAccessPolicy(resolver, gymSettingService, auditLogService),
+                gymSettingService));
   }
 
   // ===================== 自分の担当 =====================
@@ -352,6 +362,101 @@ class MemberFollowServiceTest {
 
     assertThat(row.follow().reasons()).containsExactly("痛みの報告（ショルダープレスを除外、理由「右肩に違和感」）");
     verify(gymSettingService, never()).isStaffHealthInfoVisible(anyLong());
+  }
+
+  // ===================== 機能見直し-1-#17 対応中のけがの記録 =====================
+
+  private InjuryRecord injury(long userId, String part, LocalDate returnDate) {
+    InjuryRecord r = new InjuryRecord();
+    r.setMemberUserId(userId);
+    r.setBodyPart(part);
+    r.setInjuryDate(TODAY.minusDays(9));
+    r.setReturnDate(returnDate);
+    r.setCreatedAt(TODAY.minusDays(9).atTime(9, 0));
+    return r;
+  }
+
+  private void injuryLogEnabledFor(long storeId, InjuryRecord... ongoing) {
+    lenient()
+        .when(gymSettingService.injuryLogEnabledOrganizationIds(any()))
+        .thenReturn(Set.of(storeId));
+    lenient()
+        .when(injuryRecordDao.selectOngoingByMemberIds(any(), eq(TODAY)))
+        .thenReturn(List.of(ongoing));
+  }
+
+  @Test
+  void けがの記録を使う店舗の担当トレーナーには対応中のけがを部位と復帰予定付きで出す() {
+    member(1, STORE_11, TRAINER, "佐藤 花子");
+    lastTraining.put(1L, TODAY.minusDays(1));
+    injuryLogEnabledFor(STORE_11, injury(1, "右肩", LocalDate.of(2026, 12, 1)));
+
+    MemberRow row = service.list(TRAINER, null, null, null, TODAY).rows().get(0);
+
+    assertThat(row.follow().flagged()).isTrue();
+    assertThat(row.follow().reasons()).containsExactly("けがの記録（右肩、対応中、復帰予定12/1）");
+    assertThat(row.canAcknowledge()).isTrue();
+  }
+
+  @Test
+  void けがの記録を使わない店舗の会員には印を出さない() {
+    member(1, STORE_11, TRAINER, "佐藤 花子");
+    lastTraining.put(1L, TODAY.minusDays(1));
+    lenient().when(gymSettingService.injuryLogEnabledOrganizationIds(any())).thenReturn(Set.of());
+
+    MemberRow row = service.list(TRAINER, null, null, null, TODAY).rows().get(0);
+
+    assertThat(row.follow().flagged()).isFalse();
+    verify(injuryRecordDao, never()).selectOngoingByMemberIds(any(), any());
+  }
+
+  @Test
+  void 管理者にはジムの設定が見られないならけがの記録ありとだけ出し監査ログも残さない() {
+    member(1, STORE_11, TRAINER, "佐藤 花子");
+    lastTraining.put(1L, TODAY.minusDays(1));
+    injuryLogEnabledFor(STORE_11, injury(1, "右肩", LocalDate.of(2026, 12, 1)));
+    lenient().when(gymSettingService.isStaffHealthInfoVisible(STORE_11)).thenReturn(false);
+
+    MemberRow row = service.list(STORE_ADMIN, Tab.STORE, null, null, TODAY).rows().get(0);
+
+    assertThat(row.follow().reasons()).containsExactly("けがの記録あり（対応中）");
+    verify(auditLogService, never())
+        .record(anyLong(), anyString(), anyString(), anyLong(), anyString(), anyString());
+  }
+
+  @Test
+  void 管理者にはジムの設定が見られるならけがの内容を出し閲覧を監査ログに残す() {
+    member(1, STORE_11, TRAINER, "佐藤 花子");
+    lastTraining.put(1L, TODAY.minusDays(1));
+    injuryLogEnabledFor(STORE_11, injury(1, "右肩", null));
+    when(gymSettingService.isStaffHealthInfoVisible(STORE_11)).thenReturn(true);
+
+    MemberRow row = service.list(STORE_ADMIN, Tab.STORE, null, null, TODAY).rows().get(0);
+
+    assertThat(row.follow().reasons()).containsExactly("けがの記録（右肩、対応中）");
+    verify(auditLogService)
+        .record(
+            eq(101L),
+            eq(HealthInfoAccessPolicy.AUDIT_ACTION),
+            eq("injury_records"),
+            eq(1L),
+            any(),
+            any());
+  }
+
+  @Test
+  void 対応中のけがで対応済みにするとけがの種類を残す() {
+    User m1 = member(1, STORE_11, TRAINER, "佐藤 花子");
+    lastTraining.put(1L, TODAY.minusDays(1));
+    injuryLogEnabledFor(STORE_11, injury(1, "右肩", null));
+    when(userDao.selectById(1)).thenReturn(m1);
+
+    service.acknowledge(TRAINER, 1L, TODAY, TODAY.atTime(15, 0));
+
+    ArgumentCaptor<MemberFollowAcknowledgement> captor =
+        ArgumentCaptor.forClass(MemberFollowAcknowledgement.class);
+    verify(memberFollowDao).insertAcknowledgement(captor.capture());
+    assertThat(captor.getValue().getReasonTypes()).isEqualTo("INJURY");
   }
 
   // ===================== 対応済みにする =====================

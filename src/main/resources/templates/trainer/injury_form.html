@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja"
+      xmlns:th="http://www.thymeleaf.org"
+      th:with="theme=${session.theme ?: 'light'}"
+      th:attr="data-theme=${theme}">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title th:text="${recordId == null} ? 'けがの記録 - トレーニング管理システム' : 'けがの記録の修正 - トレーニング管理システム'">けがの記録 - トレーニング管理システム</title>
+  <meta name="_csrf" th:content="${_csrf.token}"/>
+  <meta name="_csrf_header" th:content="${_csrf.headerName}"/>
+  <link rel="stylesheet" th:href="@{/css/main.css}"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+  <style>
+    /* 機能見直し-1-#17 けがの記録の入力（USER承認済みの仮画面2どおり。診断名・重症度の欄は持たない） */
+    .injury-page { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+    .injury-sub { color: var(--text-muted); font-size: 0.8rem; margin: 4px 0 16px; }
+    .injury-field { margin-bottom: 12px; font-size: 0.88rem; color: var(--text-primary); }
+    fieldset.injury-field { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
+    .injury-label { display: block; font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 2px; }
+    .injury-date { display: inline-block; width: auto; min-width: 160px; }
+    .injury-text { max-width: 100%; }
+    .injury-radios { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 6px; }
+    .injury-radios label { margin: 0; font-weight: normal; white-space: nowrap; }
+    .injury-clearance-date { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .injury-clearance-date[hidden] { display: none; }
+    .injury-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+    .injury-history-title { font-size: 0.95rem; font-weight: 600; margin: 28px 0 8px; color: var(--text-primary); }
+    .injury-history { list-style: none; padding: 0; margin: 0; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); }
+    .injury-history li { padding: 8px 12px; border-bottom: 1px solid var(--border-color); font-size: 0.82rem; color: var(--text-primary); }
+    .injury-history li:last-child { border-bottom: none; }
+    .injury-history .rev-label { display: block; font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); }
+    .injury-delete { margin-top: 20px; }
+    .nw { white-space: nowrap; }
+  </style>
+</head>
+<body class="bg-secondary">
+  <header th:replace="~{common :: headerFragment}"></header>
+
+  <main class="main-content">
+    <div class="injury-page">
+      <p><a th:href="@{/admin/user/training-detail/{id}(id=${member.userId})} + '#injury-card'" class="text-sm">&lt; <span th:text="${member.userName}">佐藤 花子</span>さんのトレーニング詳細へ戻る</a></p>
+      <h1 class="text-2xl font-bold text-primary" th:text="${recordId == null} ? 'けがの記録' : 'けがの記録の修正'">けがの記録</h1>
+      <p class="injury-sub"><span th:text="${member.userName}">佐藤 花子</span>さん。会員には表示されません。<br>診断名や重症度は書きません。修正・削除は履歴に残ります。</p>
+
+      <div th:if="${errorMessage}" class="alert alert-danger mb-4" th:text="${errorMessage}"></div>
+
+      <div class="card">
+        <div class="card-body">
+          <form method="post" th:object="${form}"
+                th:action="${recordId == null} ? @{/trainer/members/{id}/injuries(id=${member.userId})} : @{/trainer/members/{id}/injuries/{rid}(id=${member.userId},rid=${recordId})}">
+            <div class="injury-field">
+              <label for="injuryDate" class="injury-label">日付</label>
+              <input type="date" id="injuryDate" th:field="*{injuryDate}" class="form-control injury-date" required>
+            </div>
+            <div class="injury-field">
+              <label for="bodyPart" class="injury-label">部位</label>
+              <input type="text" id="bodyPart" th:field="*{bodyPart}" class="form-control injury-date" required th:maxlength="${bodyPartMax}" placeholder="例: 右肩">
+            </div>
+            <div class="injury-field">
+              <label for="situation" class="injury-label">状況</label>
+              <input type="text" id="situation" th:field="*{situation}" class="form-control injury-text" required th:maxlength="${situationMax}" placeholder="例: ベンチプレス中に痛み">
+            </div>
+            <div class="injury-field">
+              <label for="response" class="injury-label">対応</label>
+              <input type="text" id="response" th:field="*{response}" class="form-control injury-text" th:maxlength="${responseMax}" placeholder="例: 肩の種目を中止、受診を勧めた">
+            </div>
+            <fieldset class="injury-field">
+              <legend class="injury-label">医師の許可</legend>
+              <div class="injury-radios">
+                <label><input type="radio" th:field="*{doctorClearance}" value="UNCONFIRMED" data-clearance> 未確認</label>
+                <label><input type="radio" th:field="*{doctorClearance}" value="GRANTED" data-clearance> あり</label>
+                <label><input type="radio" th:field="*{doctorClearance}" value="NOT_GRANTED" data-clearance> なし</label>
+              </div>
+              <div class="injury-clearance-date" id="clearance-date-row">
+                <label for="clearanceDate" class="injury-label" style="margin:0;">許可日</label>
+                <input type="date" id="clearanceDate" th:field="*{clearanceDate}" class="form-control injury-date">
+              </div>
+            </fieldset>
+            <div class="injury-field">
+              <label for="returnDate" class="injury-label">復帰日（予定でも可）</label>
+              <input type="date" id="returnDate" th:field="*{returnDate}" class="form-control injury-date">
+            </div>
+            <div class="injury-actions">
+              <button type="submit" class="btn btn-primary btn-sm">保存する</button>
+              <a th:href="@{/admin/user/training-detail/{id}(id=${member.userId})} + '#injury-card'" class="btn btn-outline btn-sm">やめる</a>
+            </div>
+          </form>
+
+          <form th:if="${recordId != null}" method="post" class="injury-delete" id="injury-delete-form"
+                th:action="@{/trainer/members/{id}/injuries/{rid}/delete(id=${member.userId},rid=${recordId})}">
+            <button type="submit" class="btn btn-danger btn-sm">この記録を削除する</button>
+          </form>
+        </div>
+      </div>
+
+      <th:block th:if="${recordId != null and revisions != null}">
+        <h2 class="injury-history-title">変更の履歴</h2>
+        <ul class="injury-history">
+          <li th:each="rev : ${revisions}">
+            <span class="rev-label" th:text="${rev.label()}">11/19 山本 修正</span>
+            <span th:text="${rev.summary()}">11/10・右肩・ベンチプレス中に痛み</span>
+          </li>
+        </ul>
+      </th:block>
+    </div>
+  </main>
+
+  <footer th:replace="~{common :: footerFragment}"></footer>
+  <script th:src="@{/js/theme.js}"></script>
+  <script>
+    // 許可日は「あり」のときだけ入力する
+    (function () {
+      var row = document.getElementById('clearance-date-row');
+      function sync() {
+        var granted = document.querySelector('input[data-clearance][value="GRANTED"]');
+        row.hidden = !(granted && granted.checked);
+      }
+      document.querySelectorAll('input[data-clearance]').forEach(function (r) { r.addEventListener('change', sync); });
+      sync();
+      var del = document.getElementById('injury-delete-form');
+      if (del) {
+        del.addEventListener('submit', function (e) {
+          if (!window.confirm('このけがの記録を削除しますか？（変更の履歴には残ります）')) e.preventDefault();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

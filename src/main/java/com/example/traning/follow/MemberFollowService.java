@@ -1,5 +1,7 @@
 package com.example.traning.follow;
 
+import com.example.traning.coaching.InjuryRecord;
+import com.example.traning.coaching.InjuryRecordService;
 import com.example.traning.dao.UserDao;
 import com.example.traning.follow.MemberFollowEvaluator.Facts;
 import com.example.traning.follow.MemberFollowEvaluator.Result;
@@ -49,7 +51,7 @@ import org.springframework.web.util.UriComponentsBuilder;
  *       B）。範囲はサーバーで検証する（範囲外は403）
  * </ul>
  *
- * <p>印と理由はスタッフにだけ見せ、会員には出さない。痛みの報告の理由の文言は {@link HealthInfoAccessPolicy}に従う。
+ * <p>印と理由はスタッフにだけ見せ、会員には出さない。痛みの報告の理由の文言と、#17のけがの記録の部位などは {@link HealthInfoAccessPolicy}に従う。
  */
 @Service
 public class MemberFollowService {
@@ -163,6 +165,7 @@ public class MemberFollowService {
   private final FrequencyGoalService frequencyGoalService;
   private final PeriodizationService periodizationService;
   private final GoalProposalService goalProposalService;
+  private final InjuryRecordService injuryRecordService;
 
   public MemberFollowService(
       MemberFollowDao memberFollowDao,
@@ -174,7 +177,8 @@ public class MemberFollowService {
       HealthInfoAccessPolicy healthInfoAccessPolicy,
       FrequencyGoalService frequencyGoalService,
       PeriodizationService periodizationService,
-      GoalProposalService goalProposalService) {
+      GoalProposalService goalProposalService,
+      InjuryRecordService injuryRecordService) {
     this.memberFollowDao = memberFollowDao;
     this.userDao = userDao;
     this.trainingDao = trainingDao;
@@ -185,6 +189,7 @@ public class MemberFollowService {
     this.frequencyGoalService = frequencyGoalService;
     this.periodizationService = periodizationService;
     this.goalProposalService = goalProposalService;
+    this.injuryRecordService = injuryRecordService;
   }
 
   // ===================== 参照系 =====================
@@ -434,6 +439,8 @@ public class MemberFollowService {
     }
     Map<Long, String> trainerNames = trainerNames(members);
     Map<Long, ReviewStatus> reviews = goalProposalService.reviewStatuses(ids, today);
+    // 機能見直し-1-#17: 対応中のけがの記録（けがの記録を使う店舗の会員だけ）
+    Map<Long, List<InjuryRecord>> injuries = injuryRecordService.ongoingForFollow(members, today);
 
     List<MemberRow> rows = new ArrayList<>();
     for (User m : members) {
@@ -445,6 +452,15 @@ public class MemberFollowService {
           // 管理者がジムの設定にもとづいて見る場合は監査ログに記録する
           healthInfoAccessPolicy.requireViewAndRecord(viewer, m, "user_excluded_items");
           painVisible = true;
+        }
+      }
+      List<InjuryRecord> ongoingInjuries = injuries.getOrDefault(id, List.of());
+      boolean injuryVisible = false;
+      if (recordHealthView && !ongoingInjuries.isEmpty() && !deload.contains(id)) {
+        if (healthInfoAccessPolicy.canView(viewer, m)) {
+          // 管理者がジムの設定にもとづいて見る場合は監査ログに記録する。見られない場合は「けがの記録あり（対応中）」とだけ出す
+          healthInfoAccessPolicy.requireViewAndRecord(viewer, m, "injury_records");
+          injuryVisible = true;
         }
       }
       LocalDateTime assignedAt = m.getAssignedTrainerId() == null ? null : m.getAssignedTrainerAt();
@@ -462,7 +478,9 @@ public class MemberFollowService {
               deload.contains(id),
               painReports,
               painVisible,
-              acks.get(id));
+              acks.get(id),
+              ongoingInjuries,
+              injuryVisible);
       Result result = MemberFollowEvaluator.evaluate(facts, today);
       FrequencyGoalSummary summary = goal == null ? null : goal.summary();
       LocalDate last = lastTraining.get(id);

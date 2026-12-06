@@ -40,8 +40,44 @@
         table.goal-history tr:last-child td { border-bottom: none; }
         table.goal-history th { background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.75rem; white-space: nowrap; }
         .nw { white-space: nowrap; }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
         [data-theme="dark"] .goal-warn { background: #451a03; color: #fde68a; }
         [data-theme="dark"] .goal-pending { background: #1e1b4b; color: #c7d2fe; }
+        /* 機能見直し-1-#17 指導メモとけがの記録（USER承認済みの仮画面どおり） */
+        .coach-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .coach-pill { font-size: 0.7rem; color: var(--text-secondary); background: var(--bg-tertiary); border-radius: 999px; padding: 0 9px; font-weight: 500; white-space: nowrap; margin-left: 6px; vertical-align: middle; }
+        .coach-btn { display: inline-block; font-size: 0.74rem; line-height: 1.6; border-radius: 6px; padding: 1px 9px; border: 1px solid var(--primary-color); color: var(--primary-color); background: var(--bg-card); white-space: nowrap; cursor: pointer; text-decoration: none; }
+        .coach-btn.primary { background: var(--primary-color); color: #fff; }
+        .coach-btn.danger { border-color: #dc2626; color: #dc2626; }
+        .coach-pin { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; font-size: 0.86rem; color: #1e293b; }
+        .coach-pin-label { font-size: 0.72rem; font-weight: 700; color: #92400e; }
+        .coach-pin-empty { color: #92400e; opacity: 0.75; font-size: 0.8rem; }
+        .coach-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+        .coach-actions { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+        .coach-actions form { margin: 0; display: inline; }
+        .coach-memo { border-top: 1px solid var(--border-color); padding: 8px 0; font-size: 0.86rem; color: var(--text-primary); }
+        .coach-memo:first-of-type { border-top: 0; }
+        .coach-meta { font-size: 0.72rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+        .coach-meta .who { margin-right: 6px; }
+        .coach-form { margin: 6px 0 10px; }
+        .coach-form textarea { width: 100%; min-height: 80px; font-size: 0.86rem; }
+        .coach-form .coach-actions { margin-top: 6px; }
+        .coach-history { margin: 6px 0 4px; padding: 6px 10px; border-left: 3px solid var(--border-color); font-size: 0.78rem; color: var(--text-secondary); }
+        .coach-history li { list-style: none; margin-bottom: 4px; }
+        .coach-history .rev-label { font-weight: 600; }
+        .coach-empty { font-size: 0.8rem; color: var(--text-muted); }
+        .injury-wrap { overflow-x: auto; }
+        table.injury-table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 0.82rem; }
+        table.injury-table th, table.injury-table td { padding: 6px 8px; border-bottom: 1px solid var(--border-color); text-align: left; vertical-align: top; color: var(--text-primary); }
+        table.injury-table th { color: var(--text-secondary); font-size: 0.72rem; white-space: nowrap; }
+        .injury-st { display: inline-block; font-size: 0.7rem; border-radius: 4px; padding: 0 6px; font-weight: 700; white-space: nowrap; }
+        .injury-st.on { background: #fee2e2; color: #991b1b; }
+        .injury-st.off { background: #e2e8f0; color: #334155; }
+        .injury-note { font-size: 0.72rem; color: var(--text-secondary); margin-top: 6px; }
+        [data-theme="dark"] .coach-pin { background: #451a03; border-color: #92400e; color: #fde68a; }
+        [data-theme="dark"] .coach-pin-label, [data-theme="dark"] .coach-pin-empty { color: #fcd34d; }
+        [data-theme="dark"] .injury-st.on { background: #7f1d1d; color: #fecaca; }
+        [data-theme="dark"] .injury-st.off { background: #334155; color: #e2e8f0; }
     </style>
 </head>
 <body class="bg-secondary" th:data-user-id="${userId}" th:data-can-send-advice="${canSendAdvice}">
@@ -76,6 +112,126 @@
                 </div>
             </div>
             
+            <!--/* 機能見直し-1-#17: 指導メモ（今の担当トレーナーと担当範囲の管理者だけ。担当外のトレーナーにはサーバー側でデータを渡さない）。
+                 引き継ぎの注意点は会員ごとに1つで一番上に固定。普段のメモは新しい順。編集・削除は履歴に残る */-->
+            <div id="notes-card" class="card mb-6" th:if="${notesView != null}" th:with="nv=${notesView}">
+                <div class="card-header coach-head">
+                    <h2 class="text-xl font-semibold">指導メモ<span class="coach-pill">会員には表示されません</span></h2>
+                    <button type="button" class="coach-btn primary" data-coach-toggle="memo-new-form">メモを書く</button>
+                </div>
+                <div class="card-body">
+                    <div th:if="${notesSuccessMessage}" class="alert alert-success mb-4" th:text="${notesSuccessMessage}"></div>
+                    <div th:if="${notesErrorMessage}" class="alert alert-danger mb-4" th:text="${notesErrorMessage}"></div>
+
+                    <form id="memo-new-form" class="coach-form" method="post" hidden
+                          th:action="@{/trainer/members/{id}/notes(id=${userId})}">
+                        <label for="memo-new-body" class="goal-label">メモ（<span th:text="${nv.maxLength()}">1000</span>文字まで）</label>
+                        <textarea id="memo-new-body" name="body" class="form-control" required th:maxlength="${nv.maxLength()}"></textarea>
+                        <div class="coach-actions">
+                            <button type="submit" class="coach-btn primary">保存する</button>
+                            <button type="button" class="coach-btn" data-coach-toggle="memo-new-form">やめる</button>
+                        </div>
+                    </form>
+
+                    <div class="coach-pin">
+                        <div class="coach-pin-label" th:text="${nv.handover().label()}">引き継ぎの注意点（11/20 山本 更新）</div>
+                        <div th:if="${nv.handover().body() != null}" class="coach-body" th:text="${nv.handover().body()}">右肩に違和感が出やすい。</div>
+                        <div th:if="${nv.handover().body() == null}" class="coach-pin-empty">まだありません。担当が替わるときに伝えたいことを書いておきます。</div>
+                        <div class="coach-actions">
+                            <button type="button" class="coach-btn" data-coach-toggle="handover-form"
+                                    th:text="${nv.handover().body() != null} ? '編集' : '書く'">編集</button>
+                            <button type="button" class="coach-btn" data-coach-toggle="handover-history"
+                                    th:if="${nv.handover().edited()}">変更の履歴</button>
+                        </div>
+                        <form id="handover-form" class="coach-form" method="post" hidden
+                              th:action="@{/trainer/members/{id}/notes/handover(id=${userId})}">
+                            <label for="handover-body" class="sr-only">引き継ぎの注意点</label>
+                            <textarea id="handover-body" name="body" class="form-control" required th:maxlength="${nv.maxLength()}"
+                                      th:text="${nv.handover().body()}"></textarea>
+                            <div class="coach-actions">
+                                <button type="submit" class="coach-btn primary">保存する</button>
+                                <button type="button" class="coach-btn" data-coach-toggle="handover-form">やめる</button>
+                            </div>
+                        </form>
+                        <ul id="handover-history" class="coach-history" hidden th:if="${nv.handover().edited()}">
+                            <li th:each="rev : ${nv.handover().revisions()}">
+                                <span class="rev-label" th:text="${rev.label()}">11/20 山本 編集</span>
+                                <div class="coach-body" th:text="${rev.body()}">内容</div>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <p th:if="${#lists.isEmpty(nv.memos())}" class="coach-empty">まだメモはありません</p>
+                    <div th:each="m : ${nv.memos()}" class="coach-memo">
+                        <div class="coach-meta">
+                            <span class="who" th:text="${m.metaLabel()}">11/24 山本</span>
+                            <button type="button" class="coach-btn" th:if="${m.canEdit()}"
+                                    th:attr="data-coach-toggle=|memo-edit-${m.id()}|">編集</button>
+                            <form th:if="${m.canEdit()}" method="post" data-coach-confirm="このメモを削除しますか？（変更の履歴には残ります）"
+                                  th:action="@{/trainer/members/{id}/notes/{nid}/delete(id=${userId},nid=${m.id()})}" style="display:inline;margin:0;">
+                                <button type="submit" class="coach-btn danger">削除</button>
+                            </form>
+                            <button type="button" class="coach-btn" th:if="${m.edited()}"
+                                    th:attr="data-coach-toggle=|memo-history-${m.id()}|">変更の履歴</button>
+                        </div>
+                        <div class="coach-body" th:text="${m.body()}">スクワットのフォームを確認。</div>
+                        <form th:if="${m.canEdit()}" th:id="|memo-edit-${m.id()}|" class="coach-form" method="post" hidden
+                              th:action="@{/trainer/members/{id}/notes/{nid}(id=${userId},nid=${m.id()})}">
+                            <label th:for="|memo-edit-body-${m.id()}|" class="sr-only">メモ</label>
+                            <textarea th:id="|memo-edit-body-${m.id()}|" name="body" class="form-control" required
+                                      th:maxlength="${nv.maxLength()}" th:text="${m.body()}"></textarea>
+                            <div class="coach-actions">
+                                <button type="submit" class="coach-btn primary">保存する</button>
+                                <button type="button" class="coach-btn" th:attr="data-coach-toggle=|memo-edit-${m.id()}|">やめる</button>
+                            </div>
+                        </form>
+                        <ul th:if="${m.edited()}" th:id="|memo-history-${m.id()}|" class="coach-history" hidden>
+                            <li th:each="rev : ${m.revisions()}">
+                                <span class="rev-label" th:text="${rev.label()}">11/19 山本 編集</span>
+                                <div class="coach-body" th:text="${rev.body()}">内容</div>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!--/* 機能見直し-1-#17: けがの記録（使う設定の店舗の会員だけ。健康に関わる情報のため、管理者はジムの設定が「見られる」場合だけ。
+                 重症度・診断名は持たない。状態は復帰日から決める */-->
+            <div id="injury-card" class="card mb-6" th:if="${injuryView != null}">
+                <div class="card-header coach-head">
+                    <h2 class="text-xl font-semibold">けがの記録<span class="coach-pill">会員には表示されません</span><span class="coach-pill">重症度の判定はしません</span></h2>
+                    <a class="coach-btn primary" th:href="@{/trainer/members/{id}/injuries/new(id=${userId})}">記録する</a>
+                </div>
+                <div class="card-body">
+                    <div th:if="${injurySuccessMessage}" class="alert alert-success mb-4" th:text="${injurySuccessMessage}"></div>
+                    <div class="injury-wrap" th:unless="${#lists.isEmpty(injuryView.rows())}">
+                        <table class="injury-table">
+                            <thead>
+                                <tr><th>日付</th><th>部位</th><th>状況</th><th>対応</th><th>医師の許可</th><th>復帰日</th><th>状態</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="r : ${injuryView.rows()}">
+                                    <td class="nw" th:text="${r.dateLabel()}">11/10</td>
+                                    <td th:text="${r.bodyPart()}">右肩</td>
+                                    <td th:text="${r.situation()}">ベンチプレス中に痛み</td>
+                                    <td th:text="${r.response() ?: '—'}">肩の種目を中止、受診を勧めた</td>
+                                    <td class="nw" th:text="${r.clearanceLabel()}">あり（11/17）</td>
+                                    <td class="nw" th:text="${r.returnLabel()}">12/1（予定）</td>
+                                    <td class="nw">
+                                        <span class="injury-st" th:classappend="${r.active()} ? 'on' : 'off'" th:text="${r.statusLabel()}">対応中</span>
+                                        <div class="coach-actions">
+                                            <a class="coach-btn" th:href="@{/trainer/members/{id}/injuries/{rid}/edit(id=${userId},rid=${r.id()})}">編集</a>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p th:if="${#lists.isEmpty(injuryView.rows())}" class="coach-empty">まだ記録はありません</p>
+                    <div class="injury-note">けがの記録を使う設定の店舗でだけ表示されます。修正・削除は履歴に残ります。</div>
+                </div>
+            </div>
+
             <!--/* 機能見直し-1-#20: 目標の提案と履歴（担当トレーナーと、担当範囲の管理者だけ。担当外のトレーナーにはサーバー側でデータを渡さない）。
                  体重・体型の目標の欄は持たない。提案中にもう一度送ると前の提案は取り下げになる */-->
             <div id="goal-card" class="card mb-6" th:if="${goalView != null}">
@@ -346,5 +502,6 @@
     <script th:src="@{/js/chart.js}"></script>
     <script th:src="@{/js/admin-training-detail.js}"></script>
     <script th:if="${partLoadRows != null}" th:src="@{/js/muscle-map.js}"></script>
+    <script th:if="${notesView != null}" th:src="@{/js/coaching-notes.js}"></script>
 </body>
 </html>
